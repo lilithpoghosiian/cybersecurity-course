@@ -2,7 +2,7 @@
 
 **Goal:** build a small corporate network in VirtualBox to practise security.
 
-| Machine | Role | RAM | CPU | Disk | Lab IP |
+| Machine | Role | RAM | CPU | Disk | Lab IP | 
 |---|---|---|---|---|---|
 | DC01 | Windows Server, Domain Controller, DNS | 4096 MB | 1 | 60 GB | 10.10.10.10 |
 | Workstation | Windows client | 3072 MB | 2 | 50 GB | 10.10.10.20 |
