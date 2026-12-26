@@ -4,4 +4,4 @@
 
 **Game:** https://first-line-web.vercel.app/
 
-**My result:** 
+**My result:** [Game report](game-report.pdf)
