@@ -1,93 +1,133 @@
 # Week 2 - Session A: Homework (Blue Team / Hardening)
 
-## Lab environment
+## Lab
 - VirtualBox
-- Ubuntu Server (lab-server)
+- Windows Server, Domain Controller (DC01, domain corp.lab)
 - Windows workstation
-- No Domain Controller (I could not set it up)
+- Ubuntu Server (lab-server)
 
-I took a snapshot of both VMs before making changes, so I could roll back
-if something broke.
+Hardening means reducing the ways an attacker can get into a system.
+All commands were run inside the virtual machines.
+
+## Summary
+| Control | Asset | Result |
+|---|---|---|
+| 4.4 Firewall | Windows Server, lab-server | PASS |
+| 4.5 Firewall | Windows workstation | PASS |
+| 4.7 Default accounts | Windows Server, workstation | PASS |
+| 5.2 Passwords | Windows Server | PASS (password policy) |
+| 7.3 Patch management | Windows Server | PASS (configured) |
+| 10.1 Anti-malware | Windows workstation | PASS (signatures old) |
 
 ---
 
-## 1. CIS 4.4 - Firewall on Ubuntu Server
+## CIS 4.4 - Firewall on lab-server (Ubuntu)
+**Why:** a firewall decides which network connections are allowed. A server
+should accept only what it really needs.
 
-**Purpose:** a firewall decides which connections are allowed.
-A server should accept only the connections it really needs.
+**Before:** the firewall (ufw) was inactive.
 
-**Before:** the firewall was inactive.
-
-**What I did:**
 ```bash
 sudo ufw default deny incoming     # block all incoming connections
-sudo ufw default allow outgoing    # allow the server to connect out
-sudo ufw allow from 10.10.10.0/24 to any port 22 proto tcp   # SSH only from the lab network
-sudo ufw enable                    # turn the firewall on
+sudo ufw default allow outgoing    # the server can still connect out
+sudo ufw allow from 10.10.10.0/24 to any port 22 proto tcp   # SSH from lab only
+sudo ufw enable                    # start now and at every boot
 sudo ufw status verbose            # verify
 ```
+**After:** status active. The only allowed incoming connection is SSH (remote
+management) from the lab network.
 
-**Result:** status active, incoming denied. 
 
-![Ubuntu firewall](ubuntu-firewall.png)
+## CIS 4.4 - Firewall on Windows Server
+**Why:** the Domain Controller holds all accounts, so it is the most valuable target.
 
-**Open ports check** (`sudo ss -tlnp`):
-- Port 22 (SSH): reachable only from the lab network
-- 127.0.0.53 and 127.0.0.54, port 53: internal DNS, not reachable from outside
-
-![Ubuntu ports](ubuntu-ports.png)
-
----
-
-## 2. CIS 4.5 - Firewall on Windows workstation
-
-**Purpose:** block unwanted incoming connections and log what was blocked.
-
-**Before:** the firewall was enabled, but DefaultInboundAction was
-NotConfigured and LogBlocked was False.
-
-![Before](windows-firewall-before.png)
-
-**What I did:**
 ```powershell
 Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True -DefaultInboundAction Block -DefaultOutboundAction Allow -LogBlocked True
 ```
+- `-DefaultInboundAction Block`: incoming traffic without an allow rule is blocked
+- `-DefaultOutboundAction Allow`: the server can connect out
+- `-LogBlocked True`: blocked connections are recorded
 
-**After:** Domain, Private and Public are Enabled True, Block, LogBlocked True. PASS
+**After:** Domain, Private and Public profiles are Enabled, Block, logging on.
+Existing allow rules for domain services stay in place.
 
-![After](windows-firewall-after.png)
+## CIS 4.5 - Firewall on Windows workstation
+**Why:** a user's computer should not be open to connections from the network.
 
----
+**Before:** firewall enabled, inbound action NotConfigured, LogBlocked False.
 
-## 3. CIS 4.7 - Default accounts
+I ran the same command as on the server.
 
-**Purpose:** everyone knows the names Administrator and Guest,
-so attackers try them first.
+**After:** all three profiles are Enabled, Block, LogBlocked True.
 
-**What I did:** checked the local users with `Get-LocalUser`.
-
-**Result:** Administrator and Guest were already disabled,
-so no change was needed. PASS
-
-![Accounts](windows-accounts.png)
-
----
-
-## 4. CIS 10.1 - Anti-malware
-
-**Purpose:** detect and stop malicious software.
-
-**What I did:** checked Microsoft Defender with `Get-MpComputerStatus`.
-
-**Result:** AntivirusEnabled True, RealTimeProtectionEnabled True. PASS
-
-**Problem:** the virus signatures are from 24/09/2019. `Update-MpSignature`
-failed because the VM had no internet connection (no IP from DHCP).
-
-![Antivirus](windows-antivirus.png)
+![Workstation firewall](windows-firewall-after.png)
 
 ---
 
-## Not done
-I did not do 4.4, 4.7, 5.2 and 7.3 for Windows Server,
-because I could not set up the Domain Controller.
+## CIS 4.7 - Default accounts on Windows Server
+**Why:** every attacker knows the names Administrator and Guest, so they try
+them first.
+
+1. Created a new administrator account, labadmin
+2. Added it to Domain Admins
+3. Logged in with it to make sure it works
+4. Only then disabled the built-in accounts
+
+```powershell
+Add-ADGroupMember "Domain Admins" labadmin   # give admin rights
+Disable-ADAccount Administrator              # disable built-in admin
+Disable-ADAccount Guest                      # disable guest
+Get-ADUser -Filter * | Select Name,Enabled   # verify
+```
+**After:** Administrator and Guest are disabled, labadmin is enabled.
+
+
+
+## CIS 4.7 - Default accounts on Windows workstation
+Checked with `Get-LocalUser`. Administrator and Guest were already disabled,
+so no change was needed.
+
+---
+
+## CIS 5.2 - Passwords on Windows Server
+**Why:** short or reused passwords are easy to guess.
+
+I checked the Default Domain Policy in Group Policy Management. It was already set:
+- Minimum password length: 14 characters
+- Password history: the last 24 passwords cannot be reused
+- Complexity: enabled (a mix of character types)
+
+Note: the policy applies when a password is set or changed. It does not check
+that existing passwords are unique between users.
+
+
+
+---
+
+## CIS 7.3 - Automated patch management on Windows Server
+**Why:** updates fix known vulnerabilities that attackers use.
+
+```powershell
+$k = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"
+New-Item -Path $k -Force
+Set-ItemProperty $k NoAutoUpdate 0 -Type DWord           # automatic updates on
+Set-ItemProperty $k AUOptions 4 -Type DWord              # download and install
+Set-ItemProperty $k ScheduledInstallDay 0 -Type DWord    # every day
+Set-ItemProperty $k ScheduledInstallTime 3 -Type DWord   # at 03:00
+Get-ItemProperty $k                                      # verify
+```
+**After:** the setting is in place. I did not test an actual update download.
+
+---
+
+## CIS 10.1 - Anti-malware on Windows workstation
+**Why:** anti-malware detects and stops malicious software.
+
+```powershell
+Get-MpComputerStatus | Select AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureLastUpdated
+```
+**Result:** Defender and real-time protection are enabled.
+
+**Open issue:** the signatures (the list of known malware) are from 24/09/2019.
+The first updates failed because the VM had no internet. After switching the
+adapter to NAT, the download still did not finish.
