@@ -1,0 +1,9 @@
+Risk description,Control type (CIS),Has the test failed,Risk Resolvment Direction,Mitigation,Evidence of the output
+"DC01: firewall is off, so attackers on the network can reach the server",CIS 4.4,TRUE,Reduce,"Enabled the firewall and blocked inbound traffic","Before: OFF, After: PASS"
+"lab-server: firewall is off, so all open services are exposed to the network",CIS 4.4,TRUE,Reduce,"Enabled UFW and denied incoming traffic","Before: FAIL (firewall inactive), After: Status active, deny (incoming), PASS"
+"WS01: firewall is off, so malware can spread to it from other computers",CIS 4.5,TRUE,Reduce,"Enabled the firewall on all profiles","Before: FAIL (firewall OFF), After: PASS"
+"DC01: default Administrator is enabled, so attackers can guess its password and control the domain",CIS 4.7,TRUE,Reduce,"Created labadmin and disabled Administrator","Before: Administrator Enabled True, After: PASS"
+"WS01: default account is enabled, so attackers can guess its password",CIS 4.7,TRUE,Reduce,"Disabled the default accounts","Before: FAIL (Administrator enabled), After: PASS"
+"DC01: short or empty passwords are allowed, so they are easy to guess",CIS 5.2,TRUE,Reduce,"Set minimum length 14 and history 24, fixed labadmin","Before: length 7, After: PASS"
+"DC01: updates are missing, so known vulnerabilities stay open",CIS 7.3,TRUE,Reduce,"Configured automatic updates and installed KB5143582","Before: last update 11/5/2022, After: build 9625, PASS"
+"WS01: antivirus signatures are old, so new malware is not detected",CIS 10.1,TRUE,Reduce,"Updated Defender signatures","Before: age 2656 days, After: age 0, PASS"
