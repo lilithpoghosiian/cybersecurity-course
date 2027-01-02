@@ -34,9 +34,10 @@ sudo ufw default deny incoming
 sudo ufw default allow outgoing
 ```
 
-Step 3. I allowed SSH. Why: to manage the server remotely.
+Step 3. I allowed SSH only from the lab network. Why: to manage the server remotely without opening SSH to other networks.
 ```bash
-sudo ufw allow 22/tcp
+sudo ufw allow from 10.10.10.0/24 to any port 22 proto tcp
+```
 ```
 
 Step 4. I enabled the firewall and checked it. Why: to apply the rules and prove that they work.
