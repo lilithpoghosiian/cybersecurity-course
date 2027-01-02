@@ -60,7 +60,11 @@ CIS Controls: https://www.cisecurity.org/controls/cis-controls-list
 
 
 
-CVSS: https://www.first.org/cvss/
+CVSS explanation: https://www.first.org/cvss/
+
+
+
+CVSS v3 calculator: https://nvd.nist.gov/vuln-metrics/cvss/v3-calculator
 
 
 
