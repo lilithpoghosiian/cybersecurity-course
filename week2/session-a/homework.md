@@ -15,6 +15,17 @@ In my first version two controls were not complete: updates were only configured
 | 7.3 Patch management | DC01 | FAIL | PASS |
 | 10.1 Anti-malware | WS01 | FAIL | PASS |
 
+## Files I downloaded
+
+| File | Why | Machine |
+|---|---|---|
+| mpam-fe.exe | New Defender signatures | WS01 |
+| windows10.0-kb5143582-x64.msu | Windows security update | DC01 |
+
+Both files are from official Microsoft pages:
+- https://www.microsoft.com/en-us/wdsi/defenderupdates
+- https://www.catalog.update.microsoft.com
+
 ## 0. Preparation
 Step 1. I removed my old settings and checked every control. Why: to have a clear starting point.
 
@@ -37,7 +48,6 @@ sudo ufw default allow outgoing
 Step 3. I allowed SSH only from the lab network. Why: to manage the server remotely without opening SSH to other networks.
 ```bash
 sudo ufw allow from 10.10.10.0/24 to any port 22 proto tcp
-```
 ```
 
 Step 4. I enabled the firewall and checked it. Why: to apply the rules and prove that they work.
@@ -66,7 +76,7 @@ Attackers know the names Administrator and Guest and try them first.
 
 Step 1. I signed in with my own admin account. Why: to keep access after I disable Administrator.
 
-Step 2. I disabled the built-in accounts. Why: known accounts can no longer be used to sign in.
+Step 2. I disabled the built-in accounts.
 ```powershell
 Get-LocalUser | Where-Object { $_.SID.Value -match '-50[0134]$' -and $_.Enabled } | Disable-LocalUser
 ```
@@ -88,9 +98,16 @@ It gave error 0x8024402c, because the workstation could not reach the update ser
 
 Step 3. I turned on Adapter 2 (NAT) in VirtualBox for a short time. Then I got error 0x80070652, which means that another installation is running.
 
-Step 4. I downloaded the official file mpam-fe.exe from Microsoft and ran it as administrator. Why: it updates the signatures without Windows Update.
+Step 4. I downloaded the signature file mpam-fe.exe (64-bit) from Microsoft. Why: it has the newest signatures and does not need Windows Update.
 
-Step 5. I checked again. The signature age was 0. PASS. Then I turned Adapter 2 off.
+Step 5. I ran mpam-fe.exe as administrator. No window opened. This is normal, because it works in the background.
+
+Step 6. I checked the age of the signatures. It changed from 2656 to 0. PASS.
+```powershell
+(Get-MpComputerStatus).AntivirusSignatureAge
+```
+
+Step 7. I turned Adapter 2 off. Why: the lab must not have internet access.
 
 ## 5. CIS 5.2 - Passwords on DC01
 Weak and reused passwords are easy to break.
@@ -108,12 +125,7 @@ Set-ADDefaultDomainPasswordPolicy -Identity (Get-ADDomain).DNSRoot -MinPasswordL
 - History 24: old passwords cannot be reused.
 - Complexity: different character types are required.
 
-Step 3. I ran the full check and it still gave FAIL. The labadmin account was allowed to have an empty password. I fixed it.
-```powershell
-Set-ADUser labadmin -PasswordNotRequired $false
-```
-
-Step 4. I checked again. PASS.
+Step 3. The final check found one more problem with the labadmin account. I describe it in section 8.
 
 Note: the policy does not check if existing passwords are unique.
 
@@ -132,13 +144,14 @@ Set-ItemProperty $k ScheduledInstallDay 0 -Type DWord    # every day
 Set-ItemProperty $k ScheduledInstallTime 3 -Type DWord   # at 03:00
 ```
 
-Step 3. I turned on Adapter 2 (NAT), installed the updates, restarted the server and turned Adapter 2 off. Why: the lab has no internet, so the server cannot download updates by itself.
+Step 3. I downloaded the December 2026 update KB5143582 from the Microsoft Update Catalog and installed it on DC01. The file name says "windows10.0", but this update is also for Windows Server 2019. I used Adapter 2 (NAT) only for the updates and then turned it off.
 
-Step 4. I checked the build revision.
+Step 4. I restarted the server. Why: the build number changes only after a restart.
+
+Step 5. I checked the build revision. It changed from 3650 to 9625. PASS.
 ```powershell
 (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion").UBR
 ```
-It changed from 3650 to 9625. This is the December 2026 update KB5143582. PASS.
 
 ## 7. CIS 4.7 - Default accounts on DC01
 I did this control last, because a mistake could lock me out of the server.
@@ -156,19 +169,69 @@ $d = (Get-ADDomain).DomainSID.Value
 500,501,503,504 | ForEach-Object { Get-ADUser -Filter "SID -eq '$d-$_'" } | Where-Object Enabled | Disable-ADAccount
 ```
 
-Step 4. I checked again. PASS. Later Administrator was enabled again, so I disabled it and repeated the check.
+Step 4. I checked again. PASS.
 
-## 8. Final check
-I ran the check scripts on the Windows machines and a short check command on lab-server. All controls showed PASS. Then I took new snapshots.
+## 8. Final check with the red team scripts
+Why: my own commands can miss something, and a second check is better proof.
+
+Step 1. I copied the red-team folder to WS01 and DC01 with VirtualBox (Devices, Drag and Drop, Bidirectional).
+
+Step 2. I opened PowerShell as administrator and went to the folder.
+```powershell
+cd C:\Users\Admin\Desktop\red-team
+```
+
+Step 3. I looked at the code before running it. Why: a check script must only read settings and must not change anything.
+```powershell
+notepad .\4.5-windows-workstation.ps1
+```
+
+Step 4. I ran the scripts on WS01.
+```powershell
+powershell -ExecutionPolicy Bypass -File .\4.5-windows-workstation.ps1 -Details
+powershell -ExecutionPolicy Bypass -File .\4.7-windows-workstation.ps1 -Details
+powershell -ExecutionPolicy Bypass -File .\10.1-windows-workstation.ps1 -Details
+```
+"-ExecutionPolicy Bypass" allows the script only for this one run. "-Details" shows the reason for a FAIL.
+
+Step 5. I ran the server scripts on DC01 as CORP\labadmin.
+```powershell
+cd C:\Users\labadmin\Desktop\red-team
+Get-ChildItem .\*-windows-server.ps1 | ForEach-Object { "== $($_.Name)"; powershell -ExecutionPolicy Bypass -File $_.FullName -Details }
+```
+
+Step 6. Two scripts gave FAIL on DC01, so I fixed the problems.
+
+| Script | Reason | What I did |
+|---|---|---|
+| 4.7 | Administrator was enabled again | Disabled it again |
+| 5.2 | labadmin was allowed to have an empty password | Made the password required |
+
+```powershell
+Disable-ADAccount "$((Get-ADDomain).DomainSID.Value)-500"
+Set-ADUser labadmin -PasswordNotRequired $false
+```
+
+Step 7. I ran the scripts again. Result: PASS.
+
+Step 8. On lab-server I used a short check command.
+```bash
+if sudo ufw status verbose | grep -q "deny (incoming)"; then echo PASS; else echo FAIL; fi
+```
+Result: PASS.
+
+Step 9. I took new snapshots. Why: to save the final state.
 
 ## What changed from my first version
 
 | Control | First version | Now |
 |---|---|---|
 | 5.2 | Only the policy was checked | Policy and accounts are checked, labadmin is fixed |
-| 7.3 | Configured, but not tested | Updates are installed |
+| 7.3 | Configured, but not tested | Update is installed |
 | 10.1 | Signatures from 2019 | Signatures are up to date |
 
+## What I learned
+"Enabled" does not mean "protected". Defender was on, but its signatures were old. Also, one check after hardening is not enough, because the scripts found two problems that I did not see before.
 
 ## Limits
 The lab has no internet. Updates and antivirus signatures must be added by hand and repeated regularly.
