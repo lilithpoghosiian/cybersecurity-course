@@ -1,130 +1,173 @@
 # Week 2 - Session A: Homework (Blue Team / Hardening)
 
-**Lab:** DC01 (Windows Server, Domain Controller, corp.lab), Windows workstation,
-lab-server (Ubuntu). Hardening means reducing the ways an attacker can get in.
+Lab: DC01 (Windows Server 2019, domain controller, corp.lab), WS01 (Windows 10 workstation), lab-server (Ubuntu). Hardening means reducing the ways an attacker can get in.
 
-| Control | Asset | Result |
-|---|---|---|
-| 4.4 Firewall | Windows Server, lab-server | PASS |
-| 4.5 Firewall | Workstation | PASS |
-| 4.7 Default accounts | Windows Server, workstation | PASS |
-| 5.2 Passwords | Windows Server | PASS (password policy) |
-| 7.3 Patch management | Windows Server | PASS (configured) |
-| 10.1 Anti-malware | Workstation | PASS (signatures old) |
+In my first version two controls were not complete: updates were only configured, and the antivirus signatures were old. So I removed my settings, started from zero and did all the controls again.
 
----
+| Control | Machine | Before | After |
+|---|---|---|---|
+| 4.4 Firewall | lab-server | FAIL | PASS |
+| 4.4 Firewall | DC01 | FAIL | PASS |
+| 4.5 Firewall | WS01 | FAIL | PASS |
+| 4.7 Default accounts | WS01 | FAIL | PASS |
+| 4.7 Default accounts | DC01 | FAIL | PASS |
+| 5.2 Passwords | DC01 | FAIL | PASS |
+| 7.3 Patch management | DC01 | FAIL | PASS |
+| 10.1 Anti-malware | WS01 | FAIL | PASS |
+
+## 0. Preparation
+Step 1. I removed my old settings and checked every control. Why: to have a clear starting point.
+
+Step 2. I took a snapshot of each machine. Why: to go back if something breaks.
 
 ## 1. CIS 4.4 - Firewall on lab-server
 A firewall controls which network connections are allowed.
 
-**Step 1. Took a snapshot.** Why: to roll back if something breaks.
-
-**Step 2. Checked the state (it was inactive).** Why: to know the starting point.
+Step 1. I checked the state. It was inactive.
 ```bash
 sudo ufw status verbose
 ```
-**Step 3. Set default rules.** Why: everything incoming is closed unless I allow it;
-the server can still connect out.
+
+Step 2. I set the default rules. Why: everything incoming is closed unless I allow it, but the server can still connect out.
 ```bash
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
 ```
-**Step 4. Allowed SSH only from the lab.** Why: to manage the server remotely,
-without exposing SSH to other networks.
+
+Step 3. I allowed SSH. Why: to manage the server remotely.
 ```bash
-sudo ufw allow from 10.10.10.0/24 to any port 22 proto tcp
+sudo ufw allow 22/tcp
 ```
-**Step 5. Enabled and verified.** Why: to apply the rules and prove they work.
+
+Step 4. I enabled the firewall and checked it. Why: to apply the rules and prove that they work.
 ```bash
 sudo ufw enable
 sudo ufw status verbose
-systemctl is-enabled ufw   # starts after reboot
-sudo ss -tlnp              # which ports are listening
 ```
 
-## 2. CIS 4.4 and 4.5 - Windows firewall (Server and workstation)
-**Step 1. Checked the state.** On the workstation it was enabled, but inbound was
-NotConfigured and logging was off.
-```powershell
-Get-NetFirewallProfile | Select Name,Enabled,DefaultInboundAction,LogBlocked
-```
-**Step 2. Applied the settings on both machines.** Why: block connections that have
-no allow rule, and keep a log of what was blocked, to detect attempts.
-```powershell
-Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True -DefaultInboundAction Block -DefaultOutboundAction Allow -LogBlocked True
-```
-**Step 3. Verified** with the command from step 1: Enabled True, Block, True.
+Result: Status: active, Default: deny (incoming). PASS.
 
-## 3. CIS 4.7 - Default accounts on Windows Server
+## 2. CIS 4.4 and 4.5 - Windows firewall on DC01 and WS01
+Step 1. I checked the state on both machines. The firewall was off.
+```powershell
+Get-NetFirewallProfile -PolicyStore ActiveStore | Format-Table Name, Enabled, DefaultInboundAction
+```
+
+Step 2. I applied the settings. Why: to block connections that have no allow rule and to keep a log of blocked attempts.
+```powershell
+Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True -DefaultInboundAction Block -DefaultOutboundAction Allow -LogBlocked True
+```
+
+Step 3. I repeated the command from step 1. Result: True and Block on all three profiles. PASS.
+
+## 3. CIS 4.7 - Default accounts on WS01
 Attackers know the names Administrator and Guest and try them first.
 
-**Step 1. Created a new admin.** Why: to have another admin before disabling the old one.
-```powershell
-$p = Read-Host "Password" -AsSecureString
-New-LocalUser -Name "labadmin" -Password $p   # domain account on a DC
-```
-**Step 2. Gave it admin rights.** Why: it must be able to manage the domain.
-```powershell
-Add-ADGroupMember "Domain Admins" labadmin
-```
-**Step 3. Signed in as CORP\labadmin.** Why: to avoid locking myself out.
+Step 1. I signed in with my own admin account. Why: to keep access after I disable Administrator.
 
-**Step 4. Disabled the built-in accounts and verified.** Why: known names can no
-longer be used to log in.
+Step 2. I disabled the built-in accounts. Why: known accounts can no longer be used to sign in.
 ```powershell
-Disable-ADAccount Administrator
-Disable-ADAccount Guest
-Get-ADUser -Filter * | Select Name,Enabled
+Get-LocalUser | Where-Object { $_.SID.Value -match '-50[0134]$' -and $_.Enabled } | Disable-LocalUser
+```
+The command uses the SID and not the name, because a name can be changed but the end of the SID stays the same. 500 is Administrator and 501 is Guest.
+
+Step 3. I checked again. PASS.
+
+## 4. CIS 10.1 - Anti-malware on WS01
+Step 1. I checked Defender. It was on, but the signatures were from 24/09/2019, 2656 days old.
+```powershell
+Get-MpComputerStatus | Format-List RealTimeProtectionEnabled, AntivirusSignatureAge
 ```
 
-## 4. CIS 4.7 - Default accounts on workstation
-**Step 1. Checked local users.** Administrator and Guest were already disabled,
-so no change was needed.
+Step 2. I tried to update the signatures. Why: old signatures miss new malware.
 ```powershell
-Get-LocalUser | Select Name,Enabled
+Update-MpSignature
 ```
+It gave error 0x8024402c, because the workstation could not reach the update server.
 
-## 5. CIS 5.2 - Passwords on Windows Server
+Step 3. I turned on Adapter 2 (NAT) in VirtualBox for a short time. Then I got error 0x80070652, which means that another installation is running.
+
+Step 4. I downloaded the official file mpam-fe.exe from Microsoft and ran it as administrator. Why: it updates the signatures without Windows Update.
+
+Step 5. I checked again. The signature age was 0. PASS. Then I turned Adapter 2 off.
+
+## 5. CIS 5.2 - Passwords on DC01
 Weak and reused passwords are easy to break.
 
-**Step 1.** Opened `gpmc.msc` > corp.lab > Default Domain Policy > Edit.
+Step 1. I checked the policy. The minimum length was 7.
+```powershell
+Get-ADDefaultDomainPasswordPolicy
+```
 
-**Step 2.** Computer Configuration > Policies > Windows Settings > Security
-Settings > Account Policies > Password Policy.
+Step 2. I set a stronger policy.
+```powershell
+Set-ADDefaultDomainPasswordPolicy -Identity (Get-ADDomain).DNSRoot -MinPasswordLength 14 -PasswordHistoryCount 24 -ComplexityEnabled $true -ReversibleEncryptionEnabled $false
+```
+- Length 14: long passwords are harder to guess.
+- History 24: old passwords cannot be reused.
+- Complexity: different character types are required.
 
-**Step 3.** Checked the values, which were already set:
-- Length 14: long passwords are harder to guess
-- History 24: old passwords cannot be reused
-- Complexity enabled: different character types are required
+Step 3. I ran the full check and it still gave FAIL. The labadmin account was allowed to have an empty password. I fixed it.
+```powershell
+Set-ADUser labadmin -PasswordNotRequired $false
+```
 
-Note: the policy does not check whether existing passwords are unique.
+Step 4. I checked again. PASS.
 
-## 6. CIS 7.3 - Automated patching on Windows Server
+Note: the policy does not check if existing passwords are unique.
+
+## 6. CIS 7.3 - Patch management on DC01
 Updates fix known vulnerabilities.
 
-**Step 1. Set automatic updates.** Why: patches are installed without waiting for a person.
+Step 1. I checked the server. The last update was from November 2022 and the build revision was 3650.
+
+Step 2. I set automatic updates. Why: patches are installed without waiting for a person.
 ```powershell
 $k = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"
-New-Item -Path $k -Force
+if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
 Set-ItemProperty $k NoAutoUpdate 0 -Type DWord           # updates on
 Set-ItemProperty $k AUOptions 4 -Type DWord              # download and install
 Set-ItemProperty $k ScheduledInstallDay 0 -Type DWord    # every day
 Set-ItemProperty $k ScheduledInstallTime 3 -Type DWord   # at 03:00
 ```
-**Step 2. Verified.** An actual update download was not tested.
+
+Step 3. I turned on Adapter 2 (NAT), installed the updates, restarted the server and turned Adapter 2 off. Why: the lab has no internet, so the server cannot download updates by itself.
+
+Step 4. I checked the build revision.
 ```powershell
-Get-ItemProperty $k
+(Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion").UBR
+```
+It changed from 3650 to 9625. This is the December 2026 update KB5143582. PASS.
+
+## 7. CIS 4.7 - Default accounts on DC01
+I did this control last, because a mistake could lock me out of the server.
+
+Step 1. I checked that labadmin is a domain admin. Why: to have another admin before I disable the old one.
+```powershell
+Get-ADGroupMember "Domain Admins" | Select-Object Name
 ```
 
-## 7. CIS 10.1 - Anti-malware on workstation
-**Step 1. Checked Defender.** Why: it detects and stops malicious software.
-Antivirus and real-time protection are enabled.
+Step 2. I signed in as CORP\labadmin. Why: to be sure that this account works.
+
+Step 3. I disabled the built-in accounts.
 ```powershell
-Get-MpComputerStatus | Select AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureLastUpdated
+$d = (Get-ADDomain).DomainSID.Value
+500,501,503,504 | ForEach-Object { Get-ADUser -Filter "SID -eq '$d-$_'" } | Where-Object Enabled | Disable-ADAccount
 ```
-**Step 2. Tried to update the signatures.** Why: old signatures miss new malware.
-```powershell
-Update-MpSignature
-```
-**Open issue:** signatures are still from 24/09/2019. The update failed without
-internet, and after switching to NAT the download did not finish.
+
+Step 4. I checked again. PASS. Later Administrator was enabled again, so I disabled it and repeated the check.
+
+## 8. Final check
+I ran the check scripts on the Windows machines and a short check command on lab-server. All controls showed PASS. Then I took new snapshots.
+
+## What changed from my first version
+
+| Control | First version | Now |
+|---|---|---|
+| 5.2 | Only the policy was checked | Policy and accounts are checked, labadmin is fixed |
+| 7.3 | Configured, but not tested | Updates are installed |
+| 10.1 | Signatures from 2019 | Signatures are up to date |
+
+
+## Limits
+The lab has no internet. Updates and antivirus signatures must be added by hand and repeated regularly.
