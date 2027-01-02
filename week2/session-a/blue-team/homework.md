@@ -172,7 +172,7 @@ $d = (Get-ADDomain).DomainSID.Value
 Step 4. I checked again. PASS.
 
 ## 8. Final check with the red team scripts
-Why: my own commands can miss something, and a second check is better proof.
+The scripts are in the [red-team](../red-team) folder.
 
 Step 1. I copied the red-team folder to WS01 and DC01 with VirtualBox (Devices, Drag and Drop, Bidirectional).
 
